@@ -1,6 +1,5 @@
 """Training and validation loops."""
 
-import mlflow
 import torch
 from torch.amp import autocast
 
@@ -19,12 +18,11 @@ def train_loop(
     gradient_accumulation_steps: int = 1,
     conditioning_dropout: float | int = 0,
     use_amp: bool = True,
-    experiment_name: str | None = None,
     ema_model: torch.nn.Module | None = None,
 ):
     """Training loop for a single epoch.
 
-    Runs the training loop for a single epoch. Metrics are logged to MLflow.
+    Runs the training loop for a single epoch. Metrics are printed.
 
     Args:
         dataloader: DataLoader for the training data.
@@ -45,8 +43,6 @@ def train_loop(
             guidance. Default is 0 (no dropout), which should be used for vanilla guidance.
         use_amp: Whether to use automatic mixed precision. Uses bfloat16 dtype, which
             doesn't require loss scaling.
-        experiment_name: Name of experiment. If provided, used in the metric name logged to
-            MLflow (useful if multiple experiments are being run in the same run).
         ema_model: If not None, the EMA version of the model.
 
     Raises:
@@ -128,16 +124,11 @@ def train_loop(
         if batch_idx % 100 == 0:
             current = (batch_idx * dataloader.batch_size) + batch_size
             print(f"loss: {current_loss_val:>7f}  [{current:>5d}/{num_samples:>5d}]")
-            batch_number = (epoch * num_batches) + batch_idx
-            metric_name = "Training loss" + (f" ({experiment_name})" if experiment_name else "")
-            mlflow.log_metric(metric_name, current_loss_val, step=batch_number)
 
-            # Also log GPU memory usage.
             if device.type == "cuda":
-                peak_bytes = torch.cuda.max_memory_allocated(device=device)
-                reserved_bytes = torch.cuda.memory_reserved(device=device)
-                mlflow.log_metric("GPU_Peak_Allocated_GB", peak_bytes / (1024**3))
-                mlflow.log_metric("GPU_Reserved_GB", reserved_bytes / (1024**3))
+                peak_gb = torch.cuda.max_memory_allocated(device=device) / (1024**3)
+                reserved_gb = torch.cuda.memory_reserved(device=device) / (1024**3)
+                print(f"GPU peak allocated: {peak_gb:.2f} GB, reserved: {reserved_gb:.2f} GB")
                 torch.cuda.reset_peak_memory_stats(device=device)
 
 
@@ -151,7 +142,6 @@ def val_loop(
     source_sampler,
     probability_path,
     use_amp: bool = True,
-    experiment_name: str | None = None,
 ):
     """Compute loss over the validation dataset."""
     if coupled:
@@ -201,7 +191,5 @@ def val_loop(
     val_loss /= num_batches
 
     print(f"\nValidation loss: {val_loss:>7f}\n")
-    metric_name = "Validation loss" + (f" ({experiment_name})" if experiment_name else "")
-    mlflow.log_metric(metric_name, val_loss, step=epoch + 1)
 
     return val_loss
